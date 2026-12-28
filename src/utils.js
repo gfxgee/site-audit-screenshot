@@ -22,6 +22,25 @@ function hostnameSlug(url) {
     .replace(/^-|-$/g, '') || 'homepage';
 }
 
+function pathSlug(url) {
+  try {
+    return new URL(url).pathname
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * One screenshot filename per URL, stable and unique.
+ *
+ * Several URLs can share a hostname once a site consolidates its language
+ * variants onto paths (infosoft.no, infosoft.no/sv, infosoft.no/en). Those are
+ * disambiguated by their path, so the file says which page it is; a hash is
+ * the last resort, since "infosoft-no-6f8b2949.png" tells a reader nothing.
+ */
 export function screenshotNames(urls) {
   const counts = new Map();
   for (const url of urls) {
@@ -29,17 +48,35 @@ export function screenshotNames(urls) {
     counts.set(slug, (counts.get(slug) ?? 0) + 1);
   }
 
+  const used = new Set();
   return urls.map((url) => {
     const slug = hostnameSlug(url);
-    if (counts.get(slug) === 1) return `${slug}.png`;
-    const hash = crypto.createHash('sha256').update(url).digest('hex').slice(0, 8);
-    return `${slug}-${hash}.png`;
+    const path = counts.get(slug) > 1 ? pathSlug(url) : '';
+    const base = path ? `${slug}-${path}` : slug;
+
+    let name = `${base}.png`;
+    if (used.has(name)) {
+      const hash = crypto.createHash('sha256').update(url).digest('hex').slice(0, 8);
+      name = `${base}-${hash}.png`;
+    }
+    used.add(name);
+    return name;
   });
 }
 
+/**
+ * Short display name for logs, alerts and the email table.
+ *
+ * The path is kept when there is one, so language variants on a shared
+ * hostname stay distinguishable: three rows reading "infosoft.no" would not
+ * say which one broke.
+ */
 export function hostLabel(url) {
   try {
-    return new URL(url).hostname.replace(/^www\./i, '');
+    const { hostname, pathname } = new URL(url);
+    const host = hostname.replace(/^www\./i, '');
+    const path = pathname.replace(/\/+$/, '');
+    return path ? `${host}${path}` : host;
   } catch {
     return url;
   }
